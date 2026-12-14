@@ -1,0 +1,78 @@
+rules_version = '2';
+
+// Authorization model: every document lives under /users/{uid}. A signed-in user can only
+// read and write their own subtree. Writes are validated so the client cannot store junk,
+// change its identity fields, or inject push tokens for other users.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function onlyKeys(allowed) { return request.resource.data.keys().hasOnly(allowed); }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow delete: if false; // account deletion is handled server-side
+
+      allow create: if isOwner(uid)
+        && onlyKeys(['displayName', 'email', 'reminderEnabled', 'reminderHour', 'timezone',
+                     'customTriggers', 'expoPushTokens', 'createdAt'])
+        && request.resource.data.email == request.auth.token.email
+        && validProfile();
+
+      allow update: if isOwner(uid)
+        && onlyKeys(['displayName', 'email', 'reminderEnabled', 'reminderHour', 'timezone',
+                     'customTriggers', 'expoPushTokens', 'createdAt', 'lastReminderDateKey'])
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        // lastReminderDateKey is written by Cloud Functions (Admin SDK) only
+        && request.resource.data.get('lastReminderDateKey', null) == resource.data.get('lastReminderDateKey', null)
+        && validProfile();
+
+      function validProfile() {
+        let d = request.resource.data;
+        return d.displayName is string && d.displayName.size() <= 60
+          && d.reminderEnabled is bool
+          && d.reminderHour is int && d.reminderHour >= 0 && d.reminderHour <= 23
+          && d.timezone is string && d.timezone.size() <= 64
+          && d.customTriggers is list && d.customTriggers.size() <= 30
+          && d.expoPushTokens is list && d.expoPushTokens.size() <= 10;
+      }
+
+      match /entries/{entryId} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid) && validEntry()
+          && request.resource.data.createdAt == request.time;
+        allow update: if isOwner(uid) && validEntry()
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.dateKey == resource.data.dateKey;
+
+        function validEntry() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['mood', 'emotions', 'triggers', 'note', 'photoBase64', 'dateKey', 'createdAt'])
+            && d.mood is int && d.mood >= 1 && d.mood <= 5
+            && d.emotions is list && d.emotions.size() <= 20
+            && d.triggers is list && d.triggers.size() <= 30
+            && d.note is string && d.note.size() <= 4000
+            && (d.get('photoBase64', null) == null || (d.photoBase64 is string && d.photoBase64.size() < 900000))
+            && d.dateKey is string && d.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+        }
+      }
+
+      match /sessions/{sessionId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['exerciseId', 'durationSec', 'completedAt'])
+          && request.resource.data.exerciseId is string && request.resource.data.exerciseId.size() <= 40
+          && request.resource.data.durationSec is int && request.resource.data.durationSec >= 0 && request.resource.data.durationSec <= 7200
+          && request.resource.data.completedAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // Deny everything else by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
