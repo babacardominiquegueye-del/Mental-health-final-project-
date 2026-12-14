@@ -4,7 +4,9 @@ Serene is a cross-platform mobile app (Android and iOS) that helps people **log 
 
 > Serene is a self-care tool, not a medical device or a substitute for professional help.
 
-Built with **Expo SDK 58 (React Native 0.88, TypeScript)**, **Expo Router**, **Firebase Authentication**, **Cloud Firestore**, **Cloud Functions for Firebase** and the **Expo Push Service** (FCM on Android, APNs on iOS).
+Built with **Expo SDK 58 (React Native 0.88, TypeScript)**, **Expo Router**, **Firebase Authentication**, **Cloud Firestore**, the **Expo Push Service** (FCM on Android, APNs on iOS) and a scheduled **GitHub Actions** job for the daily reminder.
+
+The Firebase project runs on the free **Spark** plan, so there are no Cloud Functions: event pushes are sent by the app itself and the daily reminder by GitHub Actions. See [Push without Cloud Functions](#push-without-cloud-functions).
 
 ---
 
@@ -42,9 +44,9 @@ Built with **Expo SDK 58 (React Native 0.88, TypeScript)**, **Expo Router**, **F
 | Requirement | Implementation | Where |
 |---|---|---|
 | **Authentication** | Firebase Auth (email and password) with sign up, sign in, password reset and a session kept in AsyncStorage. | `src/context/AuthContext.tsx`, `src/app/(auth)/*`, `src/lib/firebase.ts` |
-| **Authorization** | (1) **Firestore Security Rules**: a user can only read and write `/users/{theirUid}/**`, and every write is checked for shape, types and size; server-only fields are protected. (2) **Navigation guards**: journal routes exist only for signed-in users (`Stack.Protected`). (3) The callable Cloud Function rejects unauthenticated calls. There are **6 automated rules tests**. | `firestore.rules`, `rules-tests/rules.test.mjs`, `src/app/_layout.tsx`, `functions/src/index.ts` |
-| **Backend + database** | Cloud Firestore (realtime listeners, server timestamps) and Cloud Functions for Firebase (Node 22, TypeScript). | `src/services/*`, `functions/src/*` |
-| **Remote push notifications** | The device registers an **Expo push token**, which is saved on the user's Firestore profile. Cloud Functions send pushes through the Expo Push Service: **(a)** `dailyMoodReminder`, an hourly scheduled job that respects each user's time zone and chosen hour and skips users who already logged; **(b)** `onMoodEntryCreated`, a Firestore trigger that sends a supportive push with a deep link to an exercise after a low mood, and a 7-day-streak celebration; **(c)** `sendTestPush`, a callable used by the "Send me a test push" button. Tapping a notification deep-links into the app. Dead tokens are cleaned up automatically. | `src/hooks/usePushNotifications.ts`, `functions/src/index.ts`, `functions/src/expoPush.ts` |
+| **Authorization** | (1) **Firestore Security Rules**: a user can only read and write `/users/{theirUid}/**`, and every write is checked for shape, types and size; server-only fields are protected. (2) **Navigation guards**: journal routes exist only for signed-in users (`Stack.Protected`). (3) The reminder job uses a service-account key kept in GitHub secrets, never in the app. There are **6 automated rules tests**. | `firestore.rules`, `rules-tests/rules.test.mjs`, `src/app/_layout.tsx` |
+| **Backend + database** | Cloud Firestore (realtime listeners, server timestamps, security rules) and a Node 22 job using the **Firebase Admin SDK**, run hourly by GitHub Actions. | `src/services/*`, `scripts/daily-reminder/*`, `.github/workflows/daily-reminder.yml` |
+| **Remote push notifications** | The device registers an **Expo push token**, which is saved on the user's Firestore profile. Pushes go through the **Expo Push API**, which relays them to FCM and APNs: **(a)** the **daily reminder**, sent by `scripts/daily-reminder` (GitHub Actions, every hour), which respects each user's time zone and chosen hour and skips users who already logged; **(b)** a **supportive push after a low mood**, with a deep link to an exercise, and a 7-day-streak celebration, sent by the app right after the entry is saved; **(c)** the **"Send me a test push"** button. Tapping a notification deep-links into the app. Dead tokens are cleaned up automatically. | `src/hooks/usePushNotifications.ts`, `src/services/push.ts`, `scripts/daily-reminder/index.mjs` |
 | **Device features** (more than one) | **Haptics** (`expo-haptics`) pace the breathing exercises and confirm actions. **Camera and photo library** (`expo-image-picker` and `expo-image-manipulator`) attach a photo to an entry. **Biometrics** (`expo-local-authentication`) power the app lock. **Notifications** are a device feature as well. | `src/hooks/useBreathingExercise.ts`, `src/hooks/usePhotoAttachment.ts`, `src/context/AppLockContext.tsx` |
 | **Development build + Firebase App Distribution** | `expo-dev-client` and EAS profiles `development` and `preview` (APK). See the [checklist](#setup-checklist-step-by-step), steps 6 and 7. | `eas.json`, `app.config.ts` |
 | **Context API + custom hooks** | **4 contexts**: `AuthContext`, `JournalContext` (one shared realtime listener for all screens), `ThemeContext`, `AppLockContext`. Each has its own hook (`useAuth`, `useJournal`, `useTheme`, `useAppLock`). **5 more custom hooks**: `useMoodStats`, `usePushNotifications`, `useBreathingExercise`, `usePhotoAttachment`, `useTriggers`. | `src/context/*`, `src/hooks/*` |
@@ -59,7 +61,7 @@ flowchart LR
     UI["Screens (Expo Router)<br/>(auth) · (tabs) · entry · exercise"]
     CTX["Context providers<br/>Auth · Journal · Theme · AppLock"]
     HOOKS["Custom hooks<br/>useMoodStats · usePushNotifications<br/>useBreathingExercise · usePhotoAttachment · useTriggers"]
-    SVC["Services<br/>users.ts · entries.ts"]
+    SVC["Services<br/>users.ts · entries.ts · push.ts"]
     DEV["Device APIs<br/>Haptics · Camera · Biometrics · Notifications"]
     UI --> CTX --> SVC
     UI --> HOOKS --> DEV
@@ -68,18 +70,18 @@ flowchart LR
   subgraph Firebase["☁️ Firebase"]
     AUTH["Firebase Auth"]
     FS[("Cloud Firestore<br/>+ Security Rules")]
-    CF["Cloud Functions<br/>dailyMoodReminder (scheduled)<br/>onMoodEntryCreated (trigger)<br/>sendTestPush (callable)"]
   end
+
+  GHA["GitHub Actions (hourly cron)<br/>scripts/daily-reminder<br/>firebase-admin"]
 
   EXPO["Expo Push Service"] --> FCM["FCM / APNs"] --> Device
 
   SVC -- "sign in / ID token" --> AUTH
   SVC -- "realtime reads & writes" --> FS
   HOOKS -- "save Expo push token" --> FS
-  FS -- "onCreate entry" --> CF
-  CF -- "read tokens, settings" --> FS
-  CF -- "POST /push/send" --> EXPO
-  SVC -- "httpsCallable" --> CF
+  SVC -- "POST /push/send<br/>(low mood, streak, test)" --> EXPO
+  GHA -- "read users, tokens, entries" --> FS
+  GHA -- "POST /push/send<br/>(daily reminder)" --> EXPO
 ```
 
 **Layers**
@@ -87,14 +89,26 @@ flowchart LR
 - **Screens** (`src/app`) are file-based routes. They only render and call hooks.
 - **Contexts** (`src/context`) hold app-wide state. `JournalContext` opens **one** realtime Firestore listener and shares it, so Today, Journal and Insights stay in sync without extra reads.
 - **Custom hooks** (`src/hooks`) contain reusable logic: computing stats, the breathing timer with haptics, camera handling, push registration.
-- **Services** (`src/services`) are the only files that talk to Firestore and Functions, which keeps the backend easy to replace or mock.
-- **Cloud Functions** (`functions/`) do the work that must not run on the client: scheduled jobs, reacting to new data, and sending pushes with server credentials.
+- **Services** (`src/services`) are the only files that talk to Firestore and the Expo Push API, which keeps the backend easy to replace or mock.
+- **Daily-reminder job** (`scripts/daily-reminder`) is the only code with admin rights. It runs on GitHub Actions with a service-account key stored as a GitHub secret.
 
 **Push flow**
 
 1. After sign-in, `usePushNotifications` asks for permission, gets an Expo push token (using the EAS `projectId`) and saves it to `users/{uid}.expoPushTokens` with `arrayUnion`.
-2. Every hour, `dailyMoodReminder` finds users whose local hour (computed from their saved IANA time zone) equals `reminderHour`, checks whether they have an entry for today, and if not sends a push. `lastReminderDateKey` stops duplicates.
-3. When an entry with mood ≤ 2 is created, `onMoodEntryCreated` sends a supportive push. Its `data.url` (for example `/exercise/478-breathing`) is opened by the app when the notification is tapped.
+2. Every hour, GitHub Actions runs `scripts/daily-reminder`. It finds users whose local hour (computed from their saved IANA time zone) is `reminderHour` or up to 2 hours later (GitHub can start scheduled runs late), checks whether they have an entry for today, and if not sends a push. `lastReminderDateKey` stops duplicates.
+3. When an entry with mood ≤ 2 is saved, `JournalContext` calls `sendEntryFollowUp` (`src/services/push.ts`), which sends a supportive push to the user's devices. Its `data.url` (for example `/exercise/478-breathing`) is opened by the app when the notification is tapped.
+
+### Push without Cloud Functions
+
+The project stays on Firebase's free Spark plan, which can't deploy Cloud Functions. So:
+
+| Push | Sent by | When |
+|---|---|---|
+| Daily reminder | GitHub Actions → `scripts/daily-reminder/index.mjs` (firebase-admin + Expo Push API) | Every hour at minute 5 (UTC), for users at their chosen local hour who haven't logged today |
+| Low-mood support, 7-day streak | The app, `src/services/push.ts` | Right after the entry is saved (needs a network connection) |
+| Test push | The app, Settings → **Send me a test push** | On tap |
+
+Trade-offs: GitHub's scheduled runs can start a few minutes late, so the reminder may arrive a little after the hour. A follow-up push is sent only once the entry has reached Firestore, so an entry saved offline gets its push when the phone is back online. The Expo push token only lets someone send notifications to that device, and it is readable only by its owner under the security rules.
 
 ## Data model and security rules
 
@@ -113,7 +127,7 @@ Photos are resized to 720 px and compressed to a small JPEG stored in the entry 
 Rules summary (`firestore.rules`):
 
 - Only the owner (`request.auth.uid == uid`) can read or write a profile and its subcollections. Everything else is denied.
-- The profile `email` must match the auth token and can't be changed. `createdAt` is fixed. `lastReminderDateKey` can only be written by the Admin SDK.
+- The profile `email` must match the auth token and can't be changed. `createdAt` is fixed. `lastReminderDateKey` can only be written by the Admin SDK (the reminder job).
 - Entries are validated: mood is an int from 1 to 5, lists have size limits, the note is at most 4,000 characters, the photo is under 900 KB, `dateKey` matches a date format, and `createdAt` must equal the server time. Unknown fields are rejected.
 - Exercise sessions are append-only.
 
@@ -122,11 +136,12 @@ Rules summary (`firestore.rules`):
 ```
 ├── app.config.ts            Expo config (plugins, permissions, EAS projectId from env)
 ├── eas.json                 EAS build profiles: development / preview / production
-├── firebase.json            Firebase CLI config (rules, functions, emulators)
+├── firebase.json            Firebase CLI config (rules, emulators)
 ├── firestore.rules          Security rules (authorization)
 ├── firestore.indexes.json
-├── functions/               Cloud Functions (TypeScript)
-│   └── src/ index.ts · expoPush.ts · time.ts
+├── .github/workflows/
+│   └── daily-reminder.yml   Hourly cron that runs the reminder job
+├── scripts/daily-reminder/  Reminder job (Node 22, firebase-admin, Expo Push API)
 ├── rules-tests/             Security-rules tests (Firestore emulator)
 └── src/
     ├── app/                 Routes (Expo Router)
@@ -140,7 +155,7 @@ Rules summary (`firestore.rules`):
     ├── context/             Auth, Journal, Theme, AppLock providers + hooks
     ├── hooks/               useMoodStats, usePushNotifications, useBreathingExercise, …
     ├── lib/                 firebase init, date helpers
-    ├── services/            Firestore / Functions access
+    ├── services/            Firestore access, Expo push sending
     └── types.ts
 ```
 
@@ -154,13 +169,13 @@ These steps need your own accounts, so they can't be done for you. Do them in or
 - [ ] Install Node 22 LTS and Git.
 - [ ] `npm i -g firebase-tools eas-cli` (or use `npx firebase-tools …` and `npx eas-cli@latest …`).
 - [ ] Create a free account on [expo.dev](https://expo.dev).
-- [ ] Install dependencies: `npm install` in the project root, then `npm install --prefix functions`.
+- [ ] Install dependencies: `npm install` in the project root.
 
 ### 2. Firebase project
 - [ ] In the [Firebase console](https://console.firebase.google.com), **create a project** (for example `serene-mood-journal`).
 - [ ] **Authentication → Sign-in method → enable Email/Password.**
 - [ ] **Firestore Database → Create database** (production mode, pick a region close to you).
-- [ ] **Upgrade to the Blaze plan** (pay as you go). Cloud Functions and Cloud Scheduler need it. Usage for a class project stays inside the free tier. Set a small **budget alert** in Google Cloud Billing to be safe.
+- [ ] Stay on the free **Spark** plan. No Blaze upgrade is needed: there are no Cloud Functions.
 - [ ] **Project settings → Your apps → Add app → Web (`</>`)**. Copy the config values into a new `.env` file (`cp .env.example .env`).
 - [ ] **Project settings → Your apps → Add app → Android**, package name `com.serene.moodjournal` (or whatever you set in `EXPO_PUBLIC_BUNDLE_ID`). Download **`google-services.json`** into the project root. It is git-ignored.
 - [ ] `cp .firebaserc.example .firebaserc` and put your project id in it (or run `firebase use --add`).
@@ -168,8 +183,7 @@ These steps need your own accounts, so they can't be done for you. Do them in or
 ### 3. Deploy the backend
 - [ ] `firebase login`
 - [ ] `firebase deploy --only firestore:rules,firestore:indexes`
-- [ ] `firebase deploy --only functions` (the first deploy may ask to enable some Google APIs; say yes and run it again if needed)
-- [ ] If your functions region is not `us-central1`, change it in `functions/src/index.ts` and in `EXPO_PUBLIC_FUNCTIONS_REGION`.
+- [ ] There is nothing else to deploy on Firebase. The daily reminder runs on GitHub Actions (step 8).
 
 ### 4. EAS project and push credentials
 - [ ] `eas login`, then `eas init`. Copy the printed **project ID** into `.env` as `EAS_PROJECT_ID`.
@@ -212,6 +226,10 @@ These steps need your own accounts, so they can't be done for you. Do them in or
   git push -u origin main
   ```
 - [ ] Check that **`.env`, `google-services.json` and service-account keys are NOT in the repo** (they're in `.gitignore`).
+- [ ] **Daily reminder secret:** GitHub repo → **Settings → Secrets and variables → Actions → New repository secret**. Name: `FIREBASE_SERVICE_ACCOUNT`. Value: the **whole content** of the service-account JSON file from step 4 (Firebase console → Project settings → Service accounts → Generate new private key).
+- [ ] Optional: if you turn on *Enhanced push security* in Expo, add an `EXPO_ACCESS_TOKEN` secret too.
+- [ ] Test it: **Actions → Daily mood reminder → Run workflow**, tick *dry run* first, then run it for real. After that it runs by itself every hour.
+- [ ] GitHub turns off scheduled workflows after 60 days without commits on a public repo. Push a commit or re-enable it in the Actions tab if that happens.
 - [ ] Submit the repo link before **Tuesday 23:59**.
 
 ---
@@ -227,11 +245,18 @@ npm run typecheck                 # TypeScript
 
 Native modules (biometrics, image manipulation) and remote push **don't run in Expo Go**. Use the development build from step 6. Push notifications also need a **physical device**.
 
-Cloud Functions locally: `cd functions && npm run serve` (Firebase emulators).
+Daily reminder locally (reads the real Firestore, sends nothing):
+
+```powershell
+cd scripts/daily-reminder
+npm install
+$env:FIREBASE_SERVICE_ACCOUNT = Get-Content path\to\service-account.json -Raw
+npm run dry-run
+```
 
 ## Testing
 
-- **Type checking:** `npm run typecheck` (app) and `npm run build --prefix functions` (functions).
+- **Type checking:** `npm run typecheck` (app). **Lint:** `npm run lint`.
 - **Security rules:** `cd rules-tests && npm install && npm test`. This starts the Firestore emulator (Java 21+ required) and runs 6 tests covering owner-only access, cross-user denial, field validation, immutable fields and append-only sessions.
 
 ## Demo script for the presentation

@@ -25,7 +25,7 @@ service cloud.firestore {
                      'customTriggers', 'expoPushTokens', 'createdAt', 'lastReminderDateKey'])
         && request.resource.data.email == resource.data.email
         && request.resource.data.createdAt == resource.data.createdAt
-        // lastReminderDateKey is written by Cloud Functions (Admin SDK) only
+        // lastReminderDateKey is written by the daily-reminder job (Admin SDK) only
         && request.resource.data.get('lastReminderDateKey', null) == resource.data.get('lastReminderDateKey', null)
         && validProfile();
 

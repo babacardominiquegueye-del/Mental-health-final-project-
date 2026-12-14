@@ -11,8 +11,7 @@ import {
   updateDoc,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
-import { db, functions } from '@/lib/firebase';
+import { db } from '@/lib/firebase';
 import { toDateKey } from '@/lib/dates';
 import type { ExerciseSession, MoodEntry, NewMoodEntry } from '@/types';
 
@@ -58,9 +57,3 @@ export function subscribeToSessions(uid: string, onData: (s: ExerciseSession[]) 
   );
 }
 
-/** Asks the Cloud Function to send a remote push to all of this user's devices. */
-export async function requestTestPush(): Promise<{ sent: number }> {
-  const fn = httpsCallable<void, { sent: number }>(functions, 'sendTestPush');
-  const res = await fn();
-  return res.data;
-}

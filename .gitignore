@@ -45,8 +45,7 @@ yarn-error.*
 google-services.json
 GoogleService-Info.plist
 service-account*.json
-functions/lib
-functions/node_modules
+scripts/*/node_modules
 
 # Emulator logs
 *-debug.log

@@ -1,0 +1,13 @@
+{
+  "name": "serene-daily-reminder",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node index.mjs",
+    "dry-run": "node index.mjs --dry-run"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.6.0"
+  }
+}

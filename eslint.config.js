@@ -3,8 +3,8 @@ const { defineConfig, globalIgnores } = require('eslint/config');
 const expoConfig = require('eslint-config-expo/flat');
 
 module.exports = defineConfig([
-  // functions/ and rules-tests/ are separate Node packages with their own tooling.
-  globalIgnores(['dist/*', 'functions/*', 'rules-tests/*']),
+  // scripts/ and rules-tests/ are separate Node packages with their own tooling.
+  globalIgnores(['dist/*', 'scripts/*', 'rules-tests/*']),
   expoConfig,
   {
     rules: {

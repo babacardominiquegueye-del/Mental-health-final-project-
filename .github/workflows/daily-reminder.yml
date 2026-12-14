@@ -1,0 +1,38 @@
+name: Daily mood reminder
+
+# Replaces the scheduled Cloud Function (the Firebase project is on the free Spark plan).
+# Runs every hour; the script only notifies users whose chosen local hour it is.
+on:
+  schedule:
+    - cron: '5 * * * *' # minute 5 of every hour (UTC); GitHub may start it a few minutes late
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only log who would be reminded'
+        type: boolean
+        default: false
+
+concurrency:
+  group: daily-reminder
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: scripts/daily-reminder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/daily-reminder/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Send reminders
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          EXPO_ACCESS_TOKEN: ${{ secrets.EXPO_ACCESS_TOKEN }}
+        run: node index.mjs ${{ inputs.dry_run && '--dry-run' || '' }}

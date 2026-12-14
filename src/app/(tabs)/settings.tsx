@@ -5,7 +5,7 @@ import { useAppLock } from '@/context/AppLockContext';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme, type ThemePreference } from '@/context/ThemeContext';
 import { useTriggers } from '@/hooks/useTriggers';
-import { requestTestPush } from '@/services/entries';
+import { sendTestPush } from '@/services/push';
 import { updateUserSettings } from '@/services/users';
 
 const HOURS = [8, 12, 18, 20, 21, 22];
@@ -45,10 +45,10 @@ export default function Settings() {
   const testPush = async () => {
     setSending(true);
     try {
-      const { sent } = await requestTestPush();
+      const sent = await sendTestPush(user.uid);
       Alert.alert('Sent', sent ? `A push is on its way to ${sent} device(s).` : 'No registered devices yet. Allow notifications and use a physical device.');
     } catch (e) {
-      Alert.alert('Push failed', (e as Error).message + '\n\nAre the Cloud Functions deployed? See README.');
+      Alert.alert('Push failed', (e as Error).message + '\n\nCheck your internet connection and that the FCM key is uploaded to EAS (see README).');
     } finally {
       setSending(false);
     }

@@ -50,7 +50,7 @@ async function registerForPushNotificationsAsync(): Promise<string | null> {
 
 /**
  * Custom hook: registers this device for remote push, stores the Expo push token on the
- * user's Firestore profile (so Cloud Functions can reach it) and deep-links on tap.
+ * user's Firestore profile (so the app and the daily-reminder job can reach it) and deep-links on tap.
  */
 export function usePushNotifications(uid: string | undefined) {
   const [token, setToken] = useState<string | null>(null);
@@ -71,7 +71,7 @@ export function usePushNotifications(uid: string | undefined) {
     };
   }, [uid]);
 
-  // Navigate when the user taps a notification. Payload `data.url` is set by the Cloud Functions.
+  // Navigate when the user taps a notification. Payload `data.url` is set by the sender (src/services/push.ts or scripts/daily-reminder).
   useEffect(() => {
     const open = (n: Notifications.Notification) => {
       const url = n.request.content.data?.url;

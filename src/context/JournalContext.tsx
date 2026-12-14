@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import * as entriesApi from '@/services/entries';
+import { sendEntryFollowUp } from '@/services/push';
 import type { ExerciseSession, MoodEntry, NewMoodEntry } from '@/types';
 
 interface JournalContextValue {
@@ -56,8 +57,12 @@ export function JournalProvider({ children }: { children: ReactNode }) {
   }, [uid]);
 
   const addEntry = useCallback(async (e: NewMoodEntry) => {
-    await entriesApi.createEntry(requireUid(), e);
-  }, [requireUid]);
+    const id = requireUid();
+    const previous = entries;
+    await entriesApi.createEntry(id, e);
+    // Supportive push (low mood) or streak celebration. Never blocks or fails the save.
+    sendEntryFollowUp(id, e, previous).catch((err) => console.warn('Follow-up push failed', err));
+  }, [requireUid, entries]);
   const editEntry = useCallback(async (id: string, e: Partial<NewMoodEntry>) => {
     await entriesApi.updateEntry(requireUid(), id, e);
   }, [requireUid]);
