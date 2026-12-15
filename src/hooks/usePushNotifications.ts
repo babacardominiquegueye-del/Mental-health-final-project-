@@ -48,7 +48,16 @@ export const currentPushToken = () => pushState.token;
 
 let deniedAlertShown = false;
 
-async function registerForPushNotificationsAsync(): Promise<string | null> {
+// One registration at a time: concurrent callers (launch + token listener) share the same promise.
+let inFlight: Promise<string | null> | null = null;
+function registerForPushNotificationsAsync(): Promise<string | null> {
+  inFlight ??= doRegister().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+async function doRegister(): Promise<string | null> {
   if (Platform.OS === 'web') {
     setPushState({ permission: 'unsupported' });
     return null;
@@ -98,7 +107,6 @@ async function registerForPushNotificationsAsync(): Promise<string | null> {
     console.warn('[push] ' + msg);
     return null;
   }
-  setPushState({ error: 'Waiting for a push token from Apple/Google and Expo…' });
   // getExpoPushTokenAsync can hang forever (no APNs/FCM answer, VPN, network): turn that into a visible error.
   const TOKEN_TIMEOUT_MS = 20000;
   const { data } = await Promise.race([
@@ -152,7 +160,14 @@ export function usePushNotifications(uid: string | undefined, registeredTokens: 
   // 3) The OS can rotate the native token: fetch the matching Expo token again.
   useEffect(() => {
     if (!uid || Platform.OS === 'web') return;
-    const sub = Notifications.addPushTokenListener(() => {
+    // The listener also fires when the native token is first obtained (getExpoPushTokenAsync does that
+    // itself), so only refresh when the native token really changed, otherwise it loops.
+    let lastNative: string | null = null;
+    const sub = Notifications.addPushTokenListener(({ data }) => {
+      const native = typeof data === 'string' ? data : JSON.stringify(data);
+      const changed = lastNative !== null && lastNative !== native;
+      lastNative = native;
+      if (!changed) return;
       registerForPushNotificationsAsync().catch((e) => console.warn('[push] Token refresh failed:', e?.message ?? e));
     });
     return () => sub.remove();
