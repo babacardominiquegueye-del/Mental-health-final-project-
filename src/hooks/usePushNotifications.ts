@@ -7,7 +7,7 @@ import { Platform } from 'react-native';
 import { addPushToken } from '@/services/users';
 
 // Show notifications as banners even when the app is in the foreground.
-Notifications.setNotificationHandler({
+if (Platform.OS !== 'web') Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
     shouldShowList: true,
@@ -73,6 +73,7 @@ export function usePushNotifications(uid: string | undefined) {
 
   // Navigate when the user taps a notification. Payload `data.url` is set by the sender (src/services/push.ts or scripts/daily-reminder).
   useEffect(() => {
+    if (Platform.OS === 'web') return;
     const open = (n: Notifications.Notification) => {
       const url = n.request.content.data?.url;
       if (typeof url === 'string') router.push(url as never);
