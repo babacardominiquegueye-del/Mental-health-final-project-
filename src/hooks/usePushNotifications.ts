@@ -98,7 +98,15 @@ async function registerForPushNotificationsAsync(): Promise<string | null> {
     console.warn('[push] ' + msg);
     return null;
   }
-  const { data } = await Notifications.getExpoPushTokenAsync({ projectId });
+  setPushState({ error: 'Waiting for a push token from Apple/Google and Expo…' });
+  // getExpoPushTokenAsync can hang forever (no APNs/FCM answer, VPN, network): turn that into a visible error.
+  const TOKEN_TIMEOUT_MS = 20000;
+  const { data } = await Promise.race([
+    Notifications.getExpoPushTokenAsync({ projectId }),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`No push token after ${TOKEN_TIMEOUT_MS / 1000}s (device could not reach Apple/Google push service or Expo).`)), TOKEN_TIMEOUT_MS),
+    ),
+  ]);
   setPushState({ token: data, error: null });
   return data;
 }
