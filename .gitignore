@@ -49,3 +49,4 @@ scripts/*/node_modules
 
 # Emulator logs
 *-debug.log
+.firebase/
