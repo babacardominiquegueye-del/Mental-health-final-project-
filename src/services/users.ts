@@ -32,8 +32,17 @@ export function updateUserSettings(uid: string, settings: ProfileSettings) {
   return updateDoc(userDoc(uid), { ...settings, timezone: deviceTimezone() });
 }
 
-export function addPushToken(uid: string, token: string) {
-  return updateDoc(userDoc(uid), { expoPushTokens: arrayUnion(token) });
+/** Max tokens per profile, enforced by firestore.rules (validProfile). */
+const MAX_PUSH_TOKENS = 10;
+
+/**
+ * Adds this device's token. At the cap the oldest tokens are dropped, otherwise the security
+ * rules would reject the write and the new device could never register.
+ */
+export function addPushToken(uid: string, token: string, current: string[] = []) {
+  if (current.includes(token)) return Promise.resolve();
+  if (current.length < MAX_PUSH_TOKENS) return updateDoc(userDoc(uid), { expoPushTokens: arrayUnion(token) });
+  return updateDoc(userDoc(uid), { expoPushTokens: [...current.slice(-(MAX_PUSH_TOKENS - 1)), token] });
 }
 
 export function removePushToken(uid: string, token: string) {

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Alert, Switch, View } from 'react-native';
+import { Alert, Pressable, Switch, View } from 'react-native';
 import { Button, Card, Chip, ChipRow, Field, Screen, T } from '@/components/ui';
 import { useAppLock } from '@/context/AppLockContext';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme, type ThemePreference } from '@/context/ThemeContext';
+import { usePushStatus } from '@/hooks/usePushNotifications';
 import { useTriggers } from '@/hooks/useTriggers';
 import { sendTestPush } from '@/services/push';
 import { updateUserSettings } from '@/services/users';
@@ -31,6 +32,8 @@ export default function Settings() {
   const [name, setName] = useState(profile?.displayName ?? '');
   const [newTrigger, setNewTrigger] = useState('');
   const [sending, setSending] = useState(false);
+  const push = usePushStatus();
+  const [showPushDebug, setShowPushDebug] = useState(false);
 
   // Re-sync the text field when the stored name changes (adjusting state during render, not in an effect).
   const [syncedName, setSyncedName] = useState(profile?.displayName);
@@ -46,7 +49,12 @@ export default function Settings() {
     setSending(true);
     try {
       const sent = await sendTestPush(user.uid);
-      Alert.alert('Sent', sent ? `A push is on its way to ${sent} device(s).` : 'No registered devices yet. Allow notifications and use a physical device.');
+      Alert.alert(
+        'Sent',
+        sent
+          ? `A push is on its way to ${sent} device(s).`
+          : `No registered devices yet.\n\nPermission on this device: ${push.permission}${push.error ? `\nError: ${push.error}` : ''}`,
+      );
     } catch (e) {
       Alert.alert('Push failed', (e as Error).message + '\n\nCheck your internet connection and that the FCM key is uploaded to EAS (see README).');
     } finally {
@@ -85,7 +93,18 @@ export default function Settings() {
             ))}
           </ChipRow>
         ) : null}
-        <T variant="small">Time zone: {profile.timezone} · {profile.expoPushTokens.length} device(s) registered</T>
+        {/* Hidden debug: long-press to show this device's permission status and push token. */}
+        <Pressable onLongPress={() => setShowPushDebug((v) => !v)} accessibilityHint="Long-press to show push debug info">
+          <T variant="small">Time zone: {profile.timezone} · {profile.expoPushTokens.length} device(s) registered</T>
+        </Pressable>
+        {showPushDebug ? (
+          <T variant="small">
+            Permission: {push.permission}
+            {'\n'}Token: {push.token ?? 'none'}
+            {'\n'}Saved on profile: {push.token ? (profile.expoPushTokens.includes(push.token) ? 'yes' : 'no') : '-'}
+            {push.error ? `\nError: ${push.error}` : ''}
+          </T>
+        ) : null}
         <Button title="Send me a test push" variant="secondary" onPress={testPush} loading={sending} />
       </Card>
 

@@ -30,10 +30,10 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { user, initializing } = useAuth();
+  const { user, profile, initializing } = useAuth();
   const { colors, isDark } = useTheme();
   const { locked, enabled, ready: lockReady } = useAppLock();
-  usePushNotifications(user?.uid);
+  usePushNotifications(user?.uid, profile?.uid === user?.uid ? profile?.expoPushTokens : undefined);
 
   // Keep the splash screen up until we know both the session and whether the journal is locked,
   // so journal content never flashes before the lock screen on cold start.

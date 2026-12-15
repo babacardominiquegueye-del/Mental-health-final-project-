@@ -10,7 +10,8 @@ import {
 import { onSnapshot } from 'firebase/firestore';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { auth } from '@/lib/firebase';
-import { ensureUserProfile, updateUserSettings, userDoc } from '@/services/users';
+import { currentPushToken } from '@/hooks/usePushNotifications';
+import { ensureUserProfile, removePushToken, updateUserSettings, userDoc } from '@/services/users';
 import type { UserProfile } from '@/types';
 
 interface AuthContextValue {
@@ -82,7 +83,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await updateUserSettings(cred.user.uid, { displayName: name.trim() });
   }, []);
 
-  const signOut = useCallback(() => fbSignOut(auth), []);
+  const signOut = useCallback(async () => {
+    // Detach this device from the account first, so the next person to sign in here
+    // doesn't keep receiving the previous user's reminders.
+    const token = currentPushToken();
+    const uid = auth.currentUser?.uid;
+    if (token && uid) await removePushToken(uid, token).catch((e) => console.warn('[push] Could not unregister token', e));
+    await fbSignOut(auth);
+  }, []);
   const resetPassword = useCallback((email: string) => sendPasswordResetEmail(auth, email.trim()), []);
 
   const value = useMemo(
